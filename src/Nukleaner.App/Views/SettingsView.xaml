@@ -1,0 +1,69 @@
+<UserControl x:Class="Nukleaner.App.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24" MaxWidth="760" HorizontalAlignment="Left">
+            <TextBlock Text="Settings" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}"/>
+            <TextBlock Text="Configure theme, safety confirmation, and custom path exclusions."
+                       FontSize="13" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,4,0,20"/>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Appearance" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                    <CheckBox Content="Use Dark Theme (uncheck for Light Theme)" IsChecked="{Binding IsDarkTheme}"
+                              Foreground="{DynamicResource PrimaryTextBrush}"/>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Safety &amp; Analysis" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,10"/>
+                    <CheckBox Content="Require confirmation dialog before deleting junk files" IsChecked="{Binding ConfirmBeforeDelete}"
+                              Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,12"/>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Large file threshold (MB):" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <TextBox Text="{Binding LargeFileThresholdMb}" Width="90" Padding="6,4"
+                                 Background="{DynamicResource InputBackgroundBrush}" Foreground="{DynamicResource PrimaryTextBrush}"
+                                 BorderBrush="{DynamicResource CardBorderBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14">
+                <StackPanel>
+                    <TextBlock Text="Custom Excluded Paths" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6"/>
+                    <TextBlock Text="Files and folders under these paths will never be scanned or deleted by Junk Cleaner."
+                               FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,10"/>
+
+                    <DockPanel Margin="0,0,0,10">
+                        <Button Content="Add Path" Command="{Binding AddExcludedPathCommand}" DockPanel.Dock="Right"
+                                Style="{StaticResource SecondaryButtonStyle}" Margin="8,0,0,0"/>
+                        <TextBox Text="{Binding NewExcludedPath, UpdateSourceTrigger=PropertyChanged}" Padding="8,6"
+                                 Background="{DynamicResource InputBackgroundBrush}" Foreground="{DynamicResource PrimaryTextBrush}"
+                                 BorderBrush="{DynamicResource CardBorderBrush}"/>
+                    </DockPanel>
+
+                    <ItemsControl ItemsSource="{Binding ExcludedPaths}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Margin="0,3">
+                                    <Button Content="Remove"
+                                            Command="{Binding DataContext.RemoveExcludedPathCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            DockPanel.Dock="Right" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3"/>
+                                    <TextBlock Text="{Binding}" Foreground="{DynamicResource PrimaryTextBrush}" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal">
+                <Button Content="Save Settings" Command="{Binding SaveCommand}" Style="{StaticResource AccentButtonStyle}" Margin="0,0,12,0"/>
+                <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

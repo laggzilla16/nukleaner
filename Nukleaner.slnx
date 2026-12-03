@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Nukleaner.App/Nukleaner.App.csproj" />
+    <Project Path="src/Nukleaner.Core/Nukleaner.Core.csproj" />
+    <Project Path="src/Nukleaner.Infrastructure/Nukleaner.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Nukleaner.Tests/Nukleaner.Tests.csproj" />
+  </Folder>
+</Solution>
