@@ -10,37 +10,31 @@ namespace Nukleaner.App.ViewModels;
 
 public sealed partial class StorageTreeNodeViewModel : ObservableObject
 {
+    private readonly StorageEntry _entry;
     private readonly Action _onSelectionChanged;
     private readonly StorageTreeNodeViewModel? _parent;
+    private bool _childrenMaterialized;
     private bool _updatingSelection;
 
     public StorageTreeNodeViewModel(
         StorageEntry entry,
         Action onSelectionChanged,
-        StorageTreeNodeViewModel? parent = null)
+        StorageTreeNodeViewModel? parent = null,
+        bool initiallySelected = false)
     {
+        _entry = entry;
         _onSelectionChanged = onSelectionChanged;
         _parent = parent;
-        Name = entry.Name;
-        FullPath = entry.FullPath;
-        SizeBytes = entry.SizeBytes;
-        IsDirectory = entry.IsDirectory;
-        SizeFormatted = ByteSizeFormatter.Format(entry.SizeBytes);
-        PercentOfParent = Math.Round(entry.PercentOfParent, 1);
-
-        foreach (StorageEntry child in entry.Children)
-        {
-            Children.Add(new StorageTreeNodeViewModel(child, onSelectionChanged, this));
-        }
+        _isSelected = initiallySelected;
     }
 
-    public string Name { get; }
-    public string FullPath { get; }
-    public long SizeBytes { get; }
-    public bool IsDirectory { get; }
-    public string SizeFormatted { get; }
-    public double PercentOfParent { get; }
-    public bool HasChildren => Children.Count > 0;
+    public string Name => _entry.Name;
+    public string FullPath => _entry.FullPath;
+    public long SizeBytes => _entry.SizeBytes;
+    public bool IsDirectory => _entry.IsDirectory;
+    public string SizeFormatted => ByteSizeFormatter.Format(_entry.SizeBytes);
+    public double PercentOfParent => Math.Round(_entry.PercentOfParent, 1);
+    public bool HasChildren => _entry.Children.Count > 0;
     public string KindBadge => IsDirectory ? "[DIR]" : "[FILE]";
     public ObservableCollection<StorageTreeNodeViewModel> Children { get; } = [];
 
@@ -50,6 +44,14 @@ public sealed partial class StorageTreeNodeViewModel : ObservableObject
     [ObservableProperty]
     private bool _isSelected;
 
+    partial void OnIsExpandedChanged(bool value)
+    {
+        if (value)
+        {
+            EnsureChildrenMaterialized();
+        }
+    }
+
     partial void OnIsSelectedChanged(bool value)
     {
         if (_updatingSelection)
@@ -58,10 +60,78 @@ public sealed partial class StorageTreeNodeViewModel : ObservableObject
         }
 
         _updatingSelection = true;
-        SetChildrenSelection(value);
+        if (_childrenMaterialized)
+        {
+            SetChildrenSelection(value);
+        }
+
         _parent?.SyncFromChildren();
         _updatingSelection = false;
         _onSelectionChanged();
+    }
+
+    public void CollectSelectedFiles(Dictionary<string, long> map)
+    {
+        if (!IsDirectory)
+        {
+            if (IsSelected)
+            {
+                map[FullPath] = SizeBytes;
+            }
+            return;
+        }
+
+        if (!_childrenMaterialized)
+        {
+            if (!IsSelected)
+            {
+                return;
+            }
+
+            // Folder is ticked while collapsed: collect all descendant files iteratively from _entry.
+            var stack = new Stack<StorageEntry>();
+            foreach (StorageEntry child in _entry.Children)
+            {
+                stack.Push(child);
+            }
+
+            while (stack.Count > 0)
+            {
+                StorageEntry current = stack.Pop();
+                if (!current.IsDirectory)
+                {
+                    map[current.FullPath] = current.SizeBytes;
+                }
+                else
+                {
+                    foreach (StorageEntry child in current.Children)
+                    {
+                        stack.Push(child);
+                    }
+                }
+            }
+
+            return;
+        }
+
+        foreach (StorageTreeNodeViewModel child in Children)
+        {
+            child.CollectSelectedFiles(map);
+        }
+    }
+
+    private void EnsureChildrenMaterialized()
+    {
+        if (_childrenMaterialized || _entry.Children.Count == 0)
+        {
+            return;
+        }
+
+        _childrenMaterialized = true;
+        foreach (StorageEntry child in _entry.Children)
+        {
+            Children.Add(new StorageTreeNodeViewModel(child, _onSelectionChanged, this, IsSelected));
+        }
     }
 
     private void SetChildrenSelection(bool value)
@@ -70,7 +140,10 @@ public sealed partial class StorageTreeNodeViewModel : ObservableObject
         {
             child._updatingSelection = true;
             child.IsSelected = value;
-            child.SetChildrenSelection(value);
+            if (child._childrenMaterialized)
+            {
+                child.SetChildrenSelection(value);
+            }
             child._updatingSelection = false;
         }
     }
@@ -330,23 +403,10 @@ public sealed partial class StorageAnalyzerViewModel : ObservableObject
     {
         var map = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 
-        void CollectFromTree(IEnumerable<StorageTreeNodeViewModel> nodes)
+        foreach (StorageTreeNodeViewModel node in TopFolders)
         {
-            foreach (StorageTreeNodeViewModel node in nodes)
-            {
-                if (!node.IsDirectory && node.IsSelected)
-                {
-                    map[node.FullPath] = node.SizeBytes;
-                }
-
-                if (node.Children.Count > 0)
-                {
-                    CollectFromTree(node.Children);
-                }
-            }
+            node.CollectSelectedFiles(map);
         }
-
-        CollectFromTree(TopFolders);
 
         foreach (StorageEntryViewModel file in LargeFiles)
         {

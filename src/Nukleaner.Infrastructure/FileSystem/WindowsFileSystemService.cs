@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using Nukleaner.Core.Interfaces;
 using Nukleaner.Core.Models;
 
@@ -41,55 +42,51 @@ public sealed class WindowsFileSystemService : IFileSystemService
 
     public IEnumerable<FileEntryInfo> EnumerateEntriesSafe(string directoryPath, out int skippedCount)
     {
-        skippedCount = 0;
+        int localSkipped = 0;
         var results = new List<FileEntryInfo>();
 
         if (!DirectoryExists(directoryPath) || IsReparsePoint(directoryPath))
         {
-            skippedCount++;
+            skippedCount = 1;
             return results;
         }
 
         try
         {
-            var dirInfo = new DirectoryInfo(directoryPath);
-            foreach (FileSystemInfo entry in dirInfo.EnumerateFileSystemInfos("*", SafeEnumerationOptions))
+            var enumerable = new FileSystemEnumerable<FileEntryInfo>(
+                directoryPath,
+                (ref FileSystemEntry entry) => new FileEntryInfo(
+                    entry.ToFullPath(),
+                    entry.FileName.ToString(),
+                    entry.IsDirectory ? 0 : entry.Length,
+                    entry.LastWriteTimeUtc.UtcDateTime,
+                    entry.IsDirectory,
+                    (entry.Attributes & FileAttributes.ReparsePoint) != 0),
+                SafeEnumerationOptions)
             {
-                try
+                ShouldIncludePredicate = (ref FileSystemEntry entry) =>
                 {
-                    bool isReparse = (entry.Attributes & FileAttributes.ReparsePoint) != 0;
-                    if (isReparse)
+                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
                     {
-                        skippedCount++;
-                        continue;
+                        localSkipped++;
+                        return false;
                     }
 
-                    bool isDir = (entry.Attributes & FileAttributes.Directory) != 0;
-                    long size = 0;
-                    if (!isDir && entry is FileInfo fileInfo)
-                    {
-                        size = fileInfo.Length;
-                    }
+                    return true;
+                }
+            };
 
-                    results.Add(new FileEntryInfo(
-                        entry.FullName,
-                        entry.Name,
-                        size,
-                        entry.LastWriteTimeUtc,
-                        isDir,
-                        isReparse));
-                }
-                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PathTooLongException)
-                {
-                    skippedCount++;
-                }
+            foreach (FileEntryInfo item in enumerable)
+            {
+                results.Add(item);
             }
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PathTooLongException)
         {
-            skippedCount++;
+            localSkipped++;
         }
 
+        skippedCount = localSkipped;
         return results;
     }
 

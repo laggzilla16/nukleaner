@@ -6,6 +6,7 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>Nukleaner.App</RootNamespace>
     <AssemblyName>Nukleaner</AssemblyName>
+    <ApplicationIcon>Assets\nukleaner.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

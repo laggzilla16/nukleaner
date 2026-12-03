@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Nukleaner.Core.Interfaces;
 using Nukleaner.Core.Models;
@@ -6,7 +7,7 @@ namespace Nukleaner.Core.Services;
 
 /// <summary>
 /// Read-only storage analyzer that computes folder sizes, builds an expandable folder/file tree,
-/// and identifies large files without following symbolic links or junctions.
+/// and identifies large files in parallel across top-level directories without following symlinks or junctions.
 /// </summary>
 public sealed class StorageAnalyzer : IStorageAnalyzer
 {
@@ -66,89 +67,78 @@ public sealed class StorageAnalyzer : IStorageAnalyzer
             return new StorageAnalysisReport(DateTime.UtcNow, sw.Elapsed, rootPath, 0, 0, 0, 1, [], []);
         }
 
-        int dirsScanned = 0;
+        int dirsScanned = 1;
         int filesScanned = 0;
         int skipped = 0;
         long totalBytes = 0;
-        var largeFiles = new List<StorageEntry>();
+        var largeFiles = new ConcurrentBag<StorageEntry>();
 
-        var rootNode = new MutableNode(rootPath, rootPath, isDirectory: true);
-        var stack = new Stack<MutableNode>();
-        var postOrder = new List<MutableNode>();
-        stack.Push(rootNode);
+        IEnumerable<FileEntryInfo> rootEntries = _fileSystem.EnumerateEntriesSafe(rootPath, out int rootSkipped);
+        Interlocked.Add(ref skipped, rootSkipped);
 
-        while (stack.Count > 0)
+        var topDirNodes = new ConcurrentBag<MutableNode>();
+        var topFileNodes = new List<MutableNode>();
+        var subDirsToScan = new List<MutableNode>();
+
+        foreach (FileEntryInfo entry in rootEntries)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            MutableNode current = stack.Pop();
-            postOrder.Add(current);
-            dirsScanned++;
 
-            IEnumerable<FileEntryInfo> entries = _fileSystem.EnumerateEntriesSafe(current.FullPath, out int enumSkipped);
-            skipped += enumSkipped;
-
-            foreach (FileEntryInfo entry in entries)
+            if (entry.IsReparsePoint)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                Interlocked.Increment(ref skipped);
+                continue;
+            }
 
-                if (entry.IsReparsePoint)
+            if (entry.IsDirectory)
+            {
+                if (_safetyGuard.IsSafeToTraverse(entry.FullPath, entry.IsReparsePoint))
                 {
-                    skipped++;
-                    continue;
-                }
-
-                if (entry.IsDirectory)
-                {
-                    if (_safetyGuard.IsSafeToTraverse(entry.FullPath, entry.IsReparsePoint))
-                    {
-                        var childDir = new MutableNode(entry.Name, entry.FullPath, isDirectory: true);
-                        current.Children.Add(childDir);
-                        stack.Push(childDir);
-                    }
-                    else
-                    {
-                        skipped++;
-                    }
+                    subDirsToScan.Add(new MutableNode(entry.Name, entry.FullPath, isDirectory: true));
                 }
                 else
                 {
-                    filesScanned++;
-                    current.SizeBytes += entry.SizeBytes;
-                    totalBytes += entry.SizeBytes;
-                    current.Children.Add(new MutableNode(entry.Name, entry.FullPath, isDirectory: false, entry.SizeBytes));
-
-                    if (entry.SizeBytes >= largeFileThresholdBytes)
-                    {
-                        largeFiles.Add(new StorageEntry(entry.Name, entry.FullPath, entry.SizeBytes, false, 0, []));
-                    }
-
-                    if (filesScanned % 200 == 0)
-                    {
-                        progress?.Report(new ScanProgress(
-                            "Analyzing storage...",
-                            current.FullPath,
-                            filesScanned,
-                            totalBytes));
-                    }
+                    Interlocked.Increment(ref skipped);
                 }
             }
-        }
-
-        // Propagate child directory sizes bottom-up in reverse discovery order.
-        for (int i = postOrder.Count - 1; i >= 0; i--)
-        {
-            MutableNode node = postOrder[i];
-            long childrenDirBytes = 0;
-            foreach (MutableNode child in node.Children)
+            else
             {
-                if (child.IsDirectory)
+                Interlocked.Increment(ref filesScanned);
+                Interlocked.Add(ref totalBytes, entry.SizeBytes);
+                topFileNodes.Add(new MutableNode(entry.Name, entry.FullPath, isDirectory: false, entry.SizeBytes));
+
+                if (entry.SizeBytes >= largeFileThresholdBytes)
                 {
-                    childrenDirBytes += child.SizeBytes;
+                    largeFiles.Add(new StorageEntry(entry.Name, entry.FullPath, entry.SizeBytes, false, 0, []));
                 }
             }
-
-            node.SizeBytes += childrenDirBytes;
         }
+
+        var parallelOptions = new ParallelOptions
+        {
+            CancellationToken = cancellationToken,
+            MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 8)
+        };
+
+        Parallel.ForEach(subDirsToScan, parallelOptions, topDir =>
+        {
+            ScanSubtree(
+                topDir,
+                largeFileThresholdBytes,
+                largeFiles,
+                ref dirsScanned,
+                ref filesScanned,
+                ref skipped,
+                ref totalBytes,
+                progress,
+                cancellationToken);
+
+            topDirNodes.Add(topDir);
+        });
+
+        var rootNode = new MutableNode(rootPath, rootPath, isDirectory: true, totalBytes);
+        rootNode.Children.AddRange(topDirNodes);
+        rootNode.Children.AddRange(topFileNodes);
 
         IReadOnlyList<StorageEntry> topEntries = ConvertChildren(rootNode, totalBytes);
 
@@ -173,10 +163,99 @@ public sealed class StorageAnalyzer : IStorageAnalyzer
             sortedLargeFiles);
     }
 
+    private void ScanSubtree(
+        MutableNode topDir,
+        long largeFileThresholdBytes,
+        ConcurrentBag<StorageEntry> largeFiles,
+        ref int dirsScanned,
+        ref int filesScanned,
+        ref int skipped,
+        ref long totalBytes,
+        IProgress<ScanProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var stack = new Stack<MutableNode>();
+        var postOrder = new List<MutableNode>();
+        stack.Push(topDir);
+
+        while (stack.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            MutableNode current = stack.Pop();
+            postOrder.Add(current);
+            Interlocked.Increment(ref dirsScanned);
+
+            IEnumerable<FileEntryInfo> entries = _fileSystem.EnumerateEntriesSafe(current.FullPath, out int enumSkipped);
+            if (enumSkipped > 0)
+            {
+                Interlocked.Add(ref skipped, enumSkipped);
+            }
+
+            foreach (FileEntryInfo entry in entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                if (entry.IsReparsePoint)
+                {
+                    Interlocked.Increment(ref skipped);
+                    continue;
+                }
+
+                if (entry.IsDirectory)
+                {
+                    if (_safetyGuard.IsSafeToTraverse(entry.FullPath, entry.IsReparsePoint))
+                    {
+                        var childDir = new MutableNode(entry.Name, entry.FullPath, isDirectory: true);
+                        current.Children.Add(childDir);
+                        stack.Push(childDir);
+                    }
+                    else
+                    {
+                        Interlocked.Increment(ref skipped);
+                    }
+                }
+                else
+                {
+                    int count = Interlocked.Increment(ref filesScanned);
+                    current.SizeBytes += entry.SizeBytes;
+                    long total = Interlocked.Add(ref totalBytes, entry.SizeBytes);
+                    current.Children.Add(new MutableNode(entry.Name, entry.FullPath, isDirectory: false, entry.SizeBytes));
+
+                    if (entry.SizeBytes >= largeFileThresholdBytes)
+                    {
+                        largeFiles.Add(new StorageEntry(entry.Name, entry.FullPath, entry.SizeBytes, false, 0, []));
+                    }
+
+                    if (count % 500 == 0)
+                    {
+                        progress?.Report(new ScanProgress(
+                            "Analyzing storage...",
+                            current.FullPath,
+                            count,
+                            total));
+                    }
+                }
+            }
+        }
+
+        for (int i = postOrder.Count - 1; i >= 0; i--)
+        {
+            MutableNode node = postOrder[i];
+            long childrenDirBytes = 0;
+            foreach (MutableNode child in node.Children)
+            {
+                if (child.IsDirectory)
+                {
+                    childrenDirBytes += child.SizeBytes;
+                }
+            }
+
+            node.SizeBytes += childrenDirBytes;
+        }
+    }
+
     private static IReadOnlyList<StorageEntry> ConvertChildren(MutableNode root, long rootTotalBytes)
     {
-        // Iterative conversion to avoid stack overflow on very deep directory trees.
-        var resultMap = new Dictionary<MutableNode, List<StorageEntry>>(ReferenceEqualityComparer.Instance);
         var order = new List<(MutableNode Node, long ParentSize)>();
         var queue = new Stack<(MutableNode Node, long ParentSize)>();
 

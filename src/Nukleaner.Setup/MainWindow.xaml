@@ -1,0 +1,51 @@
+<Window x:Class="Nukleaner.Setup.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Nukleaner v0.1.0 Setup"
+        Height="420" Width="540" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="#0F1419" Foreground="#F0F6FC">
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,20">
+            <Image Source="pack://application:,,,/Assets/nukleaner-logo.png" Width="48" Height="48"
+                   RenderOptions.BitmapScalingMode="HighQuality" Margin="0,0,14,0"/>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="Nukleaner v0.1.0 Setup" FontSize="20" FontWeight="Bold" Foreground="#F0F6FC"/>
+                <TextBlock Text="Free, standalone Windows cleaner — zero registry changes, zero telemetry."
+                           FontSize="12" Foreground="#9AA8B8" Margin="0,2,0,0"/>
+            </StackPanel>
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="#1B2430" BorderBrush="#2A3646" BorderThickness="1" CornerRadius="8" Padding="18">
+            <StackPanel>
+                <TextBlock Text="Install Location" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,0,0,6"/>
+                <TextBox x:Name="InstallPathBox" Padding="8,6" Background="#121922" Foreground="#F0F6FC"
+                         BorderBrush="#2A3646" Margin="0,0,0,16"/>
+
+                <CheckBox x:Name="DesktopShortcutCheck" Content="Create Desktop shortcut" IsChecked="True"
+                          Foreground="#F0F6FC" Margin="0,0,0,8"/>
+                <CheckBox x:Name="StartMenuShortcutCheck" Content="Create Start Menu shortcut" IsChecked="True"
+                          Foreground="#F0F6FC" Margin="0,0,0,8"/>
+                <CheckBox x:Name="LaunchAfterCheck" Content="Launch Nukleaner after installation" IsChecked="True"
+                          Foreground="#F0F6FC" Margin="0,0,0,16"/>
+
+                <TextBlock x:Name="StatusText" Text="Ready to install." FontSize="12" Foreground="#9AA8B8" TextWrapping="Wrap"/>
+                <ProgressBar x:Name="InstallProgress" Height="6" Minimum="0" Maximum="100" Value="0" Margin="0,8,0,0"
+                             Foreground="#39D353" Background="#263241" BorderThickness="0"/>
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button x:Name="CancelButton" Content="Close" Width="90" Padding="10,8" Margin="0,0,10,0"
+                    Background="#1B2430" Foreground="#F0F6FC" BorderBrush="#2A3646" Click="CancelButton_Click"/>
+            <Button x:Name="InstallButton" Content="Install" Width="120" Padding="10,8" FontWeight="SemiBold"
+                    Background="#39D353" Foreground="#FFFFFF" BorderBrush="#39D353" Click="InstallButton_Click"/>
+        </StackPanel>
+    </Grid>
+</Window>

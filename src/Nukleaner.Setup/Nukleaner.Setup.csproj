@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Nukleaner.Setup</RootNamespace>
+    <AssemblyName>Nukleaner-0.1.0-Setup</AssemblyName>
+    <ApplicationIcon>..\Nukleaner.App\Assets\nukleaner.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\Nukleaner.App\Assets\nukleaner-logo.png" Link="Assets\nukleaner-logo.png" />
+    <EmbeddedResource Include="..\..\release\portable\Nukleaner.exe" LogicalName="Nukleaner.exe" />
+  </ItemGroup>
+
+</Project>
